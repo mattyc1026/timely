@@ -14,11 +14,15 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="icon" href="favicon.png">
 <link rel="apple-touch-icon" href="apple-touch-icon.png">
-<link rel="stylesheet" href="style.css?v=1">
+<link rel="preconnect" href="https://firestore.googleapis.com" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js" crossorigin>
+<link rel="modulepreload" href="https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js" crossorigin>
+<link rel="stylesheet" href="style.css?v=2">
 </head>
 <body>
 <div id="auth" class="auth" hidden>
-  <img src="logo.svg" alt="">
+  <img src="logo.png" alt="" width="108" height="108">
   <h1>Timely</h1>
   <p>Your hours, overtime and pay in one place.</p>
   <button class="gbtn" id="signIn">
@@ -55,6 +59,6 @@
 <div id="sheetRoot"></div>
 <div class="toast" id="toast"></div>
 <div id="printArea"></div>
-<script type="module" src="app.js?v=1"></script>
+<script type="module" src="app.js?v=2"></script>
 </body>
 </html>

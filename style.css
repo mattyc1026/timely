@@ -25,7 +25,7 @@ input,select,textarea{font:inherit;color:inherit}
 
 /* Auth */
 .auth{min-height:100dvh;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:14px;padding:24px;text-align:center}
-.auth img{width:108px;height:108px;border-radius:24px;box-shadow:0 12px 40px rgba(60,80,255,.35);animation:pop .7s var(--spring) both}
+.auth img{width:108px;height:108px;filter:drop-shadow(0 12px 28px rgba(20,40,80,.35));animation:pop .7s var(--spring) both}
 .auth h1{font-size:40px;font-weight:800;letter-spacing:-.03em;margin:10px 0 0}
 .auth p{color:var(--sub);margin:0 0 18px}
 .gbtn{display:flex;align-items:center;gap:10px;background:var(--card);padding:14px 22px;border-radius:14px;font-weight:600;box-shadow:var(--shadow);border:1px solid var(--sep);transition:transform .2s var(--ease)}
@@ -202,7 +202,6 @@ table.ts{border-collapse:collapse;width:100%;min-width:640px;font-size:14px;font
 .colors{display:flex;gap:10px;padding:12px 16px;flex-wrap:wrap}
 .colors button{width:32px;height:32px;border-radius:50%;transition:transform .2s var(--spring);box-shadow:inset 0 0 0 2px rgba(255,255,255,.0)}
 .colors button.on{box-shadow:0 0 0 3px var(--card),0 0 0 5px currentColor;transform:scale(1.05)}
-.feed-url{font-size:13px;word-break:break-all;color:var(--sub);padding:12px 16px;font-family:ui-monospace,Menlo,monospace}
 
 /* Tab bar */
 .tabbar{position:fixed;left:0;right:0;bottom:0;z-index:30;background:var(--bar);backdrop-filter:saturate(180%) blur(20px);-webkit-backdrop-filter:saturate(180%) blur(20px);border-top:.5px solid var(--sep);padding-bottom:var(--safe-b)}

@@ -1,6 +1,6 @@
 import { initializeApp } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js';
 import { getAuth, onAuthStateChanged, GoogleAuthProvider, signInWithPopup, signInWithRedirect, getRedirectResult, signOut } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js';
-import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, updateDoc, deleteDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
+import { initializeFirestore, persistentLocalCache, persistentMultipleTabManager, doc, collection, onSnapshot, setDoc, deleteDoc, writeBatch } from 'https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js';
 
 const firebaseConfig = {
   apiKey: "AIzaSyAurstnHpNm3o9yY9OY8XW_Ur5qIoUQQHc",
@@ -62,7 +62,7 @@ const DEFAULTS = {
   ot: { preset: 'ca', daily: true, dailyAt: 8, double: true, doubleAt: 12, weekly: true, weeklyAt: 40, seventh: true, otMult: 1.5, dtMult: 2 },
   period: 'weekly', weekStart: 0, anchor: '', rounding: 0,
   autoMeal: { on: false, after: 5, min: 30 },
-  feedToken: '', alert: 0,
+  alert: 0,
 };
 const PRESETS = {
   ca: { daily: true, dailyAt: 8, double: true, doubleAt: 12, weekly: true, weeklyAt: 40, seventh: true, otMult: 1.5, dtMult: 2 },
@@ -75,6 +75,7 @@ const S = {
   selJob: localStorage.getItem('timely.job') || '',
 };
 let unsubs = [];
+let dataVer = 0;
 
 /* ---------- pay engine ---------- */
 const rnd = ms => { const r = S.settings.rounding; return r ? Math.round(ms / (r * 6e4)) * r * 6e4 : ms; };
@@ -161,9 +162,8 @@ const fail = err => { console.error(err); toast('Could not save', true); };
 let setTimer;
 function saveSettings(now) {
   clearTimeout(setTimer);
-  const go = () => setDoc(uDoc(), { settings: S.settings }, { merge: true }).catch(fail);
+  const go = () => { dataVer++; S.calc = compute(allEntries()); setDoc(uDoc(), { settings: S.settings }, { merge: true }).catch(fail); };
   now ? go() : (setTimer = setTimeout(go, 450));
-  S.calc = compute(allEntries());
 }
 const putEntry = (id, data) => setDoc(eRef(id), data, { merge: true }).catch(fail);
 
@@ -242,15 +242,16 @@ function navActions(t) {
   else if (t === 'sheet') { r.innerHTML = `<button class="icon-btn" id="navExp" aria-label="Export">${I.share}</button>`; $('#navExp').onclick = exportSheet; }
   else r.innerHTML = '';
 }
-const onScroll = () => $('#navbar').classList.toggle('solid', scrollY > 34);
-addEventListener('scroll', onScroll, { passive: true });
+let navSolid = null, scrollQ = false;
+const onScroll = () => { const v = scrollY > 34; if (v !== navSolid) { navSolid = v; $('#navbar').classList.toggle('solid', v); } };
+addEventListener('scroll', () => { if (scrollQ) return; scrollQ = true; requestAnimationFrame(() => { scrollQ = false; onScroll(); }); }, { passive: true });
 $$('.tab').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
 function render(t = S.tab) {
   if (!S.user) return;
   navActions(t);
   const v = $('#v-' + t);
-  if (t !== 'clock' && v.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),textarea')) return;
+  if (v.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox]),textarea')) { if (t === 'clock') tick(true); return; }
   ({ clock: renderClock, log: renderLog, sheet: renderSheet, sched: renderSched, settings: renderSettings })[t](v);
   layoutSegs(v);
 }
@@ -269,7 +270,6 @@ function renderClock(v) {
   const curJob = R ? R.jobId || '' : S.selJob;
   const nextShift = [...S.shifts.values()].filter(s => s.end > now).sort((a, b) => a.start - b.start)[0];
   const last7 = [...Array(7)].map((_, i) => addDays(new Date(), i - 6));
-  const notesFocused = document.activeElement && document.activeElement.id === 'curNotes';
   v.innerHTML = `
   <div class="large-title"><div><div class="sub small" style="font-weight:600;text-transform:uppercase">${fmtDate(now, { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>Today</h1></div></div>
   <div id="longBanner"></div>
@@ -312,7 +312,7 @@ function renderClock(v) {
   });
   const ns = $('#nextShift', v); if (ns) ns.onclick = () => shiftSheet(nextShift);
   const n = $('#curNotes', v);
-  if (n) { let t; n.oninput = () => { clearTimeout(t); t = setTimeout(() => { const r = running(); if (r) putEntry(r.id, { notes: n.value }); }, 500); }; if (notesFocused) { n.focus(); n.setSelectionRange(n.value.length, n.value.length); } }
+  if (n) { let t; n.oninput = () => { clearTimeout(t); t = setTimeout(() => { const r = running(); if (r) { r.notes = n.value; putEntry(r.id, { notes: n.value }); } }, 600); }; }
   tick(true);
 }
 function clockToggle() {
@@ -332,7 +332,7 @@ function clockToggle() {
     putEntry(id, e);
     toast('Clocked in');
   }
-  S.calc = compute(allEntries());
+  dataVer++; S.calc = compute(allEntries());
   renderClock($('#v-clock'));
 }
 function breakToggle() {
@@ -340,19 +340,21 @@ function breakToggle() {
   let breaks = [...(R.breaks || [])];
   if (onBreak(R)) breaks = breaks.map(b => b.e ? b : { ...b, e: now });
   else breaks.push({ s: now, e: null });
-  R.breaks = breaks; putEntry(R.id, { breaks });
+  R.breaks = breaks; dataVer++; putEntry(R.id, { breaks });
   renderClock($('#v-clock'));
 }
+let tickCache = { ver: -1, day: '', list: null, map: null };
 function tick(force) {
-  if (!S.user) return;
+  if (!S.user || (document.hidden && !force)) return;
   const now = Date.now(), st = S.settings;
   if (S.tab === 'clock' || force) {
     const v = $('#v-clock'); if (!$('#tTime', v)) return;
     const R = running(), per = periodOf(now), today = dayKey(now);
     const ws = weekStartOf(new Date(now), st.weekStart);
     const lo = Math.min(weekStartOf(per.s, st.weekStart).getTime(), ws.getTime(), addDays(new Date(), -6).getTime() - 7 * DAY);
-    const list = allEntries().filter(e => e.start >= lo);
-    const map = compute(list, now);
+    let list, map;
+    if (!R && tickCache.ver === dataVer && tickCache.day === today && tickCache.map) ({ list, map } = tickCache);
+    else { list = allEntries().filter(e => e.start >= lo); map = compute(list, now); tickCache = { ver: dataVer, day: today, list, map }; }
     const ids = f => list.filter(f).map(e => e.id);
     const tday = sumRes(ids(e => dayKey(e.start) === today), map);
     const week = sumRes(ids(e => e.start >= ws.getTime() && e.start < addDays(ws, 7).getTime()), map);
@@ -396,7 +398,7 @@ function tick(force) {
   }
 }
 setInterval(() => tick(), 1000);
-setInterval(() => { if (running() && (S.tab === 'sheet' || S.tab === 'log')) { S.calc = compute(allEntries()); render(); } }, 60e3);
+setInterval(() => { if (!document.hidden && running() && (S.tab === 'sheet' || S.tab === 'log')) { S.calc = compute(allEntries()); render(); } }, 60e3);
 
 /* ---------- Log view ---------- */
 function renderLog(v) {
@@ -730,7 +732,7 @@ function renderSettings(v) {
     <button class="row" id="xAll"><span class="lbl">Export All Entries</span>${I.chev}</button>
     <button class="row center danger" id="xOut">Sign Out</button>
   </div>
-  <p class="section-f center" style="margin-top:22px"><img src="logo.svg" width="28" height="28" style="border-radius:7px;vertical-align:middle;margin-right:6px">Timely</p>`;
+  <p class="section-f center" style="margin-top:22px"><img src="logo.png" width="28" height="28" style="vertical-align:middle;margin-right:6px" alt="">Timely</p>`;
 
   const bindText = (id, fn) => { const el = $('#' + id, v); if (el) el.oninput = () => { fn(el.value); saveSettings(); }; };
   const bindSel = (id, fn) => { const el = $('#' + id, v); if (el) el.onchange = () => { fn(el.value); saveSettings(true); render(); }; };
@@ -794,36 +796,43 @@ function mergeSettings(x = {}) {
   return { ...structuredClone(DEFAULTS), ...x, ot: { ...DEFAULTS.ot, ...(x.ot || {}) }, autoMeal: { ...DEFAULTS.autoMeal, ...(x.autoMeal || {}) }, jobs: x.jobs || [] };
 }
 let rTimer;
-const rerender = () => { clearTimeout(rTimer); rTimer = setTimeout(() => { S.calc = compute(allEntries()); render(); syncUI(); }, 30); };
+const rerender = () => { dataVer++; clearTimeout(rTimer); rTimer = setTimeout(() => { S.calc = compute(allEntries()); render(); syncUI(); }, 40); };
 
 onAuthStateChanged(auth, user => {
   unsubs.forEach(u => u()); unsubs = [];
-  S.user = user;
+  S.user = user; S.loaded = false; S.uLast = '';
   $('#auth').hidden = !!user; $('#app').hidden = !user;
   if (!user) { S.entries.clear(); S.shifts.clear(); return; }
   const base = ['users', user.uid];
   unsubs.push(onSnapshot(doc(db, ...base), { includeMetadataChanges: true }, snap => {
     S.pend.u = snap.metadata.hasPendingWrites;
+    if (snap.metadata.hasPendingWrites) { syncUI(); return; }
     if (!snap.exists()) {
       if (!snap.metadata.fromCache) { S.settings = mergeSettings({ name: user.displayName || '' }); setDoc(doc(db, ...base), { settings: S.settings, created: Date.now() }, { merge: true }).catch(fail); }
-    } else if (!snap.metadata.hasPendingWrites) {
+      else { syncUI(); return; }
+    } else {
+      const json = JSON.stringify(snap.data().settings || {});
+      if (json === S.uLast) { syncUI(); return; }
       const active = document.activeElement;
       if (S.tab === 'settings' && active && $('#v-settings').contains(active) && active.matches('input')) { syncUI(); return; }
-      S.settings = mergeSettings(snap.data().settings);
+      S.uLast = json; S.settings = mergeSettings(snap.data().settings);
     }
     rerender();
   }));
   unsubs.push(onSnapshot(collection(db, ...base, 'entries'), { includeMetadataChanges: true }, snap => {
     S.pend.e = snap.metadata.hasPendingWrites;
+    if (S.loaded && !snap.docChanges().length) { syncUI(); return; }
     S.entries = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
     rerender();
   }, err => console.error(err)));
   unsubs.push(onSnapshot(collection(db, ...base, 'shifts'), { includeMetadataChanges: true }, snap => {
     S.pend.s = snap.metadata.hasPendingWrites;
+    if (S.loaded && !snap.docChanges().length) { syncUI(); return; }
     S.shifts = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
     rerender();
   }, err => console.error(err)));
   render(); syncUI();
+  setTimeout(() => { S.loaded = true; }, 0);
 });
 
 document.addEventListener('visibilitychange', () => { if (!document.hidden) { tick(true); } });
