@@ -53,6 +53,10 @@ const I = {
   cash: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><rect x="2.5" y="6" width="19" height="12" rx="2.5"/><circle cx="12" cy="12" r="2.5"/></svg>',
   doc: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linejoin="round"><path d="M6 3h8l5 5v13H6z"/><path d="M14 3v5h5"/></svg>',
   grid: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="3.5" y="3.5" width="17" height="17" rx="2.5"/><path d="M3.5 9.5h17M3.5 15h17M9.5 3.5v17"/></svg>',
+  person: '<svg viewBox="0 0 24 24" fill="currentColor"><circle cx="12" cy="8" r="4.2"/><path d="M4 20.5c0-4.2 3.6-7 8-7s8 2.8 8 7z"/></svg>',
+  building: '<svg viewBox="0 0 24 24" fill="currentColor"><path d="M4 21V5.5A1.5 1.5 0 0 1 5.5 4h8A1.5 1.5 0 0 1 15 5.5V9h3.5A1.5 1.5 0 0 1 20 10.5V21zM7 7v2h2V7zm4 0v2h2V7zM7 11v2h2v-2zm4 0v2h2v-2zm5 1v2h2v-2zM7 15v2h2v-2zm4 0v2h2v-2zm5 1v2h2v-2z"/></svg>',
+  target: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4"><circle cx="12" cy="12" r="8"/><circle cx="12" cy="12" r="3.5"/></svg>',
+  meal: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round"><path d="M7 3v8M4.5 3v5a2.5 2.5 0 0 0 5 0V3M7 11v10M17 21V3c-2.5 1.5-3.5 4-3.5 7.5V13H17"/></svg>',
   empty: '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"><circle cx="12" cy="13" r="8"/><path d="M12 9v4M12 2.5v2M10 2h4"/></svg>',
 };
 
@@ -175,6 +179,48 @@ function toast(msg, bad) {
   t.classList.add('show'); clearTimeout(toastT);
   toastT = setTimeout(() => t.classList.remove('show'), 1900);
 }
+const REDUCE = matchMedia('(prefers-reduced-motion: reduce)').matches;
+function roll(el, str) {
+  if (!el || el._s === str) return; el._s = str;
+  const pat = str.replace(/\d/g, '0');
+  if (el._pat !== pat) {
+    el._pat = pat;
+    el.innerHTML = [...str].map(ch => /\d/.test(ch) ? `<span class="dg"><span class="col">${'0123456789'.split('').map(d => `<i>${d}</i>`).join('')}</span></span>` : `<span class="sep">${ch}</span>`).join('');
+  }
+  const cols = el.querySelectorAll('.col'); let k = 0;
+  const quiet = !el._init && !S.fresh; el._init = true;
+  if (quiet) el.classList.add('noanim');
+  for (const ch of str) if (/\d/.test(ch)) cols[k++].style.transform = `translateY(${-ch * 10}%)`;
+  if (quiet) { el.getBoundingClientRect(); el.classList.remove('noanim'); }
+}
+const lastV = {};
+function countTo(el, val, fmt, ms = 700) {
+  if (!el) return;
+  const key = el.id || el.parentNode.id;
+  const from = el._v != null ? el._v : S.fresh ? 0 : (lastV[key] ?? 0); el._v = val; lastV[key] = val; cancelAnimationFrame(el._raf);
+  if (REDUCE || Math.abs(val - from) < 1e-6) { el.textContent = fmt(val); return; }
+  const t0 = performance.now();
+  const step = t => { const p = Math.min(1, (t - t0) / ms), e = 1 - Math.pow(1 - p, 3); el.textContent = fmt(from + (val - from) * e); if (p < 1) el._raf = requestAnimationFrame(step); };
+  el._raf = requestAnimationFrame(step);
+}
+document.addEventListener('pointerdown', e => {
+  const b = e.target.closest('.btn-big,.btn,.chip'); if (!b || REDUCE) return;
+  const r = b.getBoundingClientRect(), z = Math.max(r.width, r.height) * 2.2, sp = document.createElement('span');
+  sp.className = 'ripple'; sp.style.cssText = `width:${z}px;height:${z}px;left:${e.clientX - r.left - z / 2}px;top:${e.clientY - r.top - z / 2}px`;
+  b.append(sp); setTimeout(() => sp.remove(), 750);
+}, { passive: true });
+function stagger(v) {
+  [...v.children].slice(0, 18).forEach((k, i) => k.style.setProperty('--i', i));
+  v.classList.remove('stagger'); void v.offsetWidth; v.classList.add('stagger');
+  clearTimeout(v._st); v._st = setTimeout(() => v.classList.remove('stagger'), 1300);
+}
+function moveInd(instant) {
+  const b = $('.tab.on'), ind = $('.tab-ind'); if (!b || !ind) return;
+  if (instant) ind.style.transition = 'none';
+  ind.style.width = b.offsetWidth + 'px'; ind.style.transform = `translateX(${b.offsetLeft}px)`;
+  if (instant) { ind.getBoundingClientRect(); ind.style.transition = ''; }
+}
+addEventListener('resize', () => { moveInd(true); layoutSegs(); });
 const haptic = () => { try { navigator.vibrate && navigator.vibrate(8); } catch (e) {} };
 
 function seg(name, opts, val) {
@@ -194,26 +240,45 @@ const sw = (id, on) => `<label class="switch"><input type="checkbox" id="${id}" 
 
 /* sheets */
 function openSheet({ title, body, done = 'Save', onDone, cancel = 'Cancel', mount }) {
-  const root = $('#sheetRoot');
+  const root = $('#sheetRoot'), main = $('#main');
   const bd = document.createElement('div'); bd.className = 'backdrop';
   const sh = document.createElement('div'); sh.className = 'sheet';
   sh.innerHTML = `<div class="sheet-grab"></div><div class="sheet-h"><button class="cancel">${cancel}</button><b>${esc(title)}</b><button class="done">${done || ''}</button></div><div class="sheet-b">${body}</div>`;
   root.append(bd, sh);
   document.body.style.overflow = 'hidden';
-  requestAnimationFrame(() => requestAnimationFrame(() => { bd.classList.add('show'); sh.classList.add('show'); layoutSegs(sh); }));
+  main.style.transformOrigin = `50% ${scrollY + innerHeight / 2}px`;
+  requestAnimationFrame(() => requestAnimationFrame(() => { bd.classList.add('show'); sh.classList.add('show'); document.body.classList.add('sheet-open'); layoutSegs(sh); }));
+  let closed = false;
   const close = () => {
-    bd.classList.remove('show'); sh.classList.remove('show');
-    setTimeout(() => { bd.remove(); sh.remove(); if (!$('.sheet', root)) document.body.style.overflow = ''; }, 420);
+    if (closed) return; closed = true;
+    bd.classList.remove('show'); sh.classList.remove('show'); sh.classList.remove('drag');
+    sh.style.transform = ''; bd.style.opacity = ''; main.style.transform = ''; main.style.transition = '';
+    if ($$('.sheet', root).length <= 1) document.body.classList.remove('sheet-open');
+    setTimeout(() => { bd.remove(); sh.remove(); if (!$('.sheet', root)) document.body.style.overflow = ''; }, 520);
   };
   bd.onclick = close; $('.cancel', sh).onclick = close;
   if (done) $('.done', sh).onclick = () => { if (onDone && onDone(sh) === false) return; close(); };
   else $('.done', sh).style.visibility = 'hidden';
-  // swipe down to dismiss
-  let y0 = null, dy = 0;
+  // drag to dismiss with velocity, rubber band, and live parallax on the page behind
+  let y0 = null, dy = 0, lastY = 0, lastT = 0, vel = 0;
   const hd = [$('.sheet-h', sh), $('.sheet-grab', sh)];
-  hd.forEach(h => h.addEventListener('pointerdown', ev => { if (ev.target.closest('button')) return; y0 = ev.clientY; dy = 0; sh.classList.add('drag'); h.setPointerCapture(ev.pointerId); }));
-  hd.forEach(h => h.addEventListener('pointermove', ev => { if (y0 == null) return; dy = Math.max(0, ev.clientY - y0); sh.style.transform = `translateY(${dy}px)`; }));
-  hd.forEach(h => h.addEventListener('pointerup', () => { if (y0 == null) return; y0 = null; sh.classList.remove('drag'); sh.style.transform = ''; if (dy > 110) close(); }));
+  const move = ev => {
+    if (y0 == null) return;
+    const d = ev.clientY - y0; dy = d > 0 ? d : d * 0.2;
+    const t = performance.now(); vel = (ev.clientY - lastY) / Math.max(1, t - lastT); lastY = ev.clientY; lastT = t;
+    const p = Math.max(0, Math.min(1, dy / sh.offsetHeight));
+    sh.style.transform = `translateY(${dy}px)`; bd.style.opacity = 1 - p;
+    main.style.transform = `scale(${0.94 + 0.06 * p})`;
+  };
+  hd.forEach(h => {
+    h.addEventListener('pointerdown', ev => { if (ev.target.closest('button')) return; y0 = lastY = ev.clientY; lastT = performance.now(); dy = 0; vel = 0; sh.classList.add('drag'); main.style.transition = 'none'; h.setPointerCapture(ev.pointerId); });
+    h.addEventListener('pointermove', move);
+    const up = () => {
+      if (y0 == null) return; y0 = null; sh.classList.remove('drag'); main.style.transition = '';
+      if (dy > 130 || vel > 0.55) close(); else { sh.style.transform = ''; bd.style.opacity = ''; main.style.transform = ''; }
+    };
+    h.addEventListener('pointerup', up); h.addEventListener('pointercancel', up);
+  });
   mount && mount(sh, close);
   return { sh, close };
 }
@@ -227,13 +292,16 @@ function confirmBtn(btn, label, fn) {
 
 /* ---------- tabs / nav ---------- */
 const TITLES = { clock: 'Today', log: 'Log', sheet: 'Timesheet', sched: 'Schedule', settings: 'Settings' };
+const ORDER = ['clock', 'log', 'sheet', 'sched', 'settings'];
 function setTab(t) {
   if (t === S.tab) { window.scrollTo({ top: 0, behavior: 'smooth' }); return; }
+  const dir = ORDER.indexOf(t) - ORDER.indexOf(S.tab);
   S.scroll[S.tab] = scrollY; S.tab = t; haptic();
-  $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+  $$('.tab').forEach(b => b.classList.toggle('on', b.dataset.tab === t)); moveInd();
   $$('.view').forEach(v => v.hidden = v.id !== 'v-' + t);
-  const v = $('#v-' + t); v.style.animation = 'none'; v.offsetHeight; v.style.animation = '';
-  render(t); window.scrollTo(0, S.scroll[t] || 0); onScroll();
+  const v = $('#v-' + t);
+  v.classList.remove('from-right', 'from-left'); void v.offsetWidth; v.classList.add(dir > 0 ? 'from-right' : 'from-left');
+  S.fresh = true; render(t); stagger(v); S.fresh = false; window.scrollTo(0, S.scroll[t] || 0); onScroll();
 }
 function navActions(t) {
   const r = $('#navRight'); $('#navTitle').textContent = TITLES[t];
@@ -243,7 +311,13 @@ function navActions(t) {
   else r.innerHTML = '';
 }
 let navSolid = null, scrollQ = false;
-const onScroll = () => { const v = scrollY > 34; if (v !== navSolid) { navSolid = v; $('#navbar').classList.toggle('solid', v); } };
+const onScroll = () => {
+  const y = scrollY, v = y > 40;
+  if (v !== navSolid) { navSolid = v; $('#navbar').classList.toggle('solid', v); }
+  const lt = $('#v-' + S.tab + ' .large-title'); if (!lt) return;
+  if (y <= 0) { lt.style.transform = `scale(${1 + Math.min(-y, 120) / 600})`; lt.style.opacity = 1; }
+  else { const p = Math.min(y / 70, 1); lt.style.transform = `translateY(${y * 0.3}px) scale(${1 - p * 0.06})`; lt.style.opacity = 1 - p; }
+};
 addEventListener('scroll', () => { if (scrollQ) return; scrollQ = true; requestAnimationFrame(() => { scrollQ = false; onScroll(); }); }, { passive: true });
 $$('.tab').forEach(b => b.onclick = () => setTab(b.dataset.tab));
 
@@ -263,7 +337,10 @@ function syncUI() {
 addEventListener('online', syncUI); addEventListener('offline', syncUI);
 
 /* ---------- Clock view ---------- */
-const RC = 2 * Math.PI * 116;
+const RC = 2 * Math.PI * 112;
+const TICKS = [...Array(60)].map((_, i) => { const a = i * Math.PI / 30, big = i % 5 === 0, r1 = big ? 124 : 127, r2 = 133, sn = Math.sin(a), cs = Math.cos(a);
+  return `<line class="ring-tick${big ? ' big' : ''}" x1="${(140 + r1 * sn).toFixed(1)}" y1="${(140 - r1 * cs).toFixed(1)}" x2="${(140 + r2 * sn).toFixed(1)}" y2="${(140 - r2 * cs).toFixed(1)}" stroke-width="${big ? 2.4 : 1.4}"/>`; }).join('');
+const greet = () => { const h = new Date().getHours(); return h < 12 ? 'Good morning' : h < 17 ? 'Good afternoon' : 'Good evening'; };
 function renderClock(v) {
   const R = running(), st = S.settings, now = Date.now();
   const jobs = st.jobs;
@@ -271,13 +348,19 @@ function renderClock(v) {
   const nextShift = [...S.shifts.values()].filter(s => s.end > now).sort((a, b) => a.start - b.start)[0];
   const last7 = [...Array(7)].map((_, i) => addDays(new Date(), i - 6));
   v.innerHTML = `
-  <div class="large-title"><div><div class="sub small" style="font-weight:600;text-transform:uppercase">${fmtDate(now, { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>Today</h1></div></div>
+  <div class="large-title"><div><div class="eyebrow">${fmtDate(now, { weekday: 'long', month: 'long', day: 'numeric' })}</div><h1>${greet()}</h1></div></div>
   <div id="longBanner"></div>
-  <div class="card hero">
+  <div class="hero ${R ? 'live' : ''}">
     <div class="ring-wrap">
-      <svg viewBox="0 0 260 260"><circle class="ring-track" cx="130" cy="130" r="116" fill="none" stroke-width="16"/>
-      <circle id="ringP" class="ring-prog" cx="130" cy="130" r="116" fill="none" stroke-width="16" stroke-linecap="round" stroke="var(--accent)" stroke-dasharray="${RC}" stroke-dashoffset="${RC}"/></svg>
-      <div class="ring-center"><div class="big-time" id="tTime">0:00:00</div><div class="sub" id="tSub"></div></div>
+      <svg viewBox="0 0 280 280"><defs>
+        <linearGradient id="gRing" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#8BEFFF"/><stop offset=".5" stop-color="#3D8BFF"/><stop offset="1" stop-color="#7A5CFF"/></linearGradient>
+        <linearGradient id="gOT" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFE08A"/><stop offset="1" stop-color="#FF8A1C"/></linearGradient>
+        <linearGradient id="gDT" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#FFB0B8"/><stop offset="1" stop-color="#E8384F"/></linearGradient>
+      </defs>${TICKS}
+      <circle class="ring-track" cx="140" cy="140" r="112" fill="none" stroke-width="14"/>
+      <circle id="ringP" class="ring-prog" cx="140" cy="140" r="112" fill="none" stroke-width="14" stroke-linecap="round" stroke="url(#gRing)" transform="rotate(-90 140 140)" stroke-dasharray="${RC}" stroke-dashoffset="${S.fresh || S.lastRing == null ? RC : S.lastRing}"/>
+      <g id="orbit" style="opacity:0"><circle cx="140" cy="28" r="12" fill="rgba(139,239,255,.22)"/><circle cx="140" cy="28" r="5.5" fill="#fff"/></g></svg>
+      <div class="ring-center"><div class="big-time" id="tTime"></div><div class="sub" id="tSub"></div></div>
     </div>
     <div class="earn" id="tEarn"></div>
     ${jobs.length ? `<div class="chips" id="jobChips">${[{ id: '', name: 'No job', color: 'var(--ter)' }, ...jobs].map(j => `<button class="chip ${j.id === curJob ? 'on' : ''}" data-j="${j.id}"><span class="dot" style="background:${j.color};width:9px;height:9px"></span>${esc(j.name)}</button>`).join('')}</div>` : ''}
@@ -288,10 +371,10 @@ function renderClock(v) {
   </div>
   ${R ? `<div class="section-h">Notes</div><div class="group"><div class="row"><textarea id="curNotes" rows="2">${esc(R.notes || '')}</textarea></div></div>` : ''}
   <div class="tiles">
-    <div class="tile"><div class="t">${I.clock}Today</div><div class="v" id="sToday">0:00</div><div class="s" id="sTodayP"></div></div>
-    <div class="tile"><div class="t">${I.cal}This Week</div><div class="v" id="sWeek">0:00</div><div class="s" id="sWeekP"></div></div>
-    <div class="tile"><div class="t" style="color:var(--orange)">${I.bolt}Overtime</div><div class="v" id="sOT">0:00</div><div class="s" id="sOTs"></div></div>
-    <div class="tile"><div class="t" style="color:var(--green)">${I.cash}Pay Period</div><div class="v" id="sPer">$0</div><div class="s" id="sPerL"></div></div>
+    <div class="tile"><div class="t"><span class="ico g-blue">${I.clock}</span>Today</div><div class="v" id="sToday">0:00</div><div class="s" id="sTodayP"></div></div>
+    <div class="tile"><div class="t"><span class="ico g-indigo">${I.cal}</span>This Week</div><div class="v" id="sWeek">0:00</div><div class="s" id="sWeekP"></div></div>
+    <div class="tile"><div class="t"><span class="ico g-orange">${I.bolt}</span>Overtime</div><div class="v" id="sOT">0:00</div><div class="s" id="sOTs"></div></div>
+    <div class="tile"><div class="t"><span class="ico g-green">${I.cash}</span>Pay Period</div><div class="v" id="sPer">$0</div><div class="s" id="sPerL"></div></div>
   </div>
   ${nextShift ? (() => {
     const j = jobOf(nextShift.jobId), live = nextShift.start <= now;
@@ -299,7 +382,7 @@ function renderClock(v) {
   })() : ''}
   <div class="section-h">Last 7 Days</div>
   <div class="card"><div class="bars" id="bars">${last7.map(() => '<div class="bar"><span></span><i class="zero"></i></div>').join('')}</div>
-  <div class="bar-labels">${last7.map(d => `<span>${fmtDate(d, { weekday: 'narrow' })}</span>`).join('')}</div></div>`;
+  <div class="bar-labels">${last7.map((d, i) => `<span class="${i === 6 ? 'today' : ''}">${fmtDate(d, { weekday: 'narrow' })}</span>`).join('')}</div></div>`;
 
   $('#btnClock', v).onclick = clockToggle;
   const bb = $('#btnBreak', v); if (bb) bb.onclick = breakToggle;
@@ -334,6 +417,7 @@ function clockToggle() {
   }
   dataVer++; S.calc = compute(allEntries());
   renderClock($('#v-clock'));
+  const h = $('#v-clock .hero'); if (h) { h.classList.add('burst'); setTimeout(() => h.classList.remove('burst'), 1000); }
 }
 function breakToggle() {
   const R = running(); if (!R) return; const now = Date.now(); haptic();
@@ -359,25 +443,33 @@ function tick(force) {
     const tday = sumRes(ids(e => dayKey(e.start) === today), map);
     const week = sumRes(ids(e => e.start >= ws.getTime() && e.start < addDays(ws, 7).getTime()), map);
     const perR = sumRes(ids(e => inRange(e, per.s, per.e)), map);
+    const orbit = $('#orbit');
     if (R) {
-      const ob = onBreak(R);
-      if (ob) { const b = R.breaks.find(x => !x.e); $('#tTime').textContent = fmtClock(now - b.s); }
-      else $('#tTime').textContent = fmtClock(now - R.start - breakMs(R, now));
-      const j = jobOf(R.jobId);
+      const ob = onBreak(R), b = ob && R.breaks.find(x => !x.e);
+      const ms = ob ? now - b.s : now - R.start - breakMs(R, now);
+      roll($('#tTime'), fmtClock(ms));
       $('#tSub').innerHTML = ob ? `<span class="live-dot brk"></span>On break` : `<span class="live-dot"></span>Since ${fmtTime(R.start)}`;
+      const deg = Math.floor(ms / 1000) * 6;
+      if (force) { orbit.style.transition = 'none'; orbit.style.transform = `rotate(${deg}deg)`; orbit.getBoundingClientRect(); orbit.style.transition = ''; }
+      else orbit.style.transform = `rotate(${deg}deg)`;
+      orbit.style.opacity = ob ? .35 : 1;
     } else {
-      $('#tTime').textContent = fmtClock(tday.m * 6e4);
+      roll($('#tTime'), fmtClock(tday.m * 6e4));
       $('#tSub').textContent = tday.m ? 'Worked today' : 'Clocked out';
+      orbit.style.opacity = 0;
     }
     const p = tday.m / ((+st.dayTarget || 8) * 60);
     const ring = $('#ringP');
-    ring.style.strokeDashoffset = RC * (1 - Math.min(1, p));
-    ring.style.stroke = tday.dt > 0 ? 'var(--red)' : tday.ot > 0 ? 'var(--orange)' : 'var(--accent)';
-    $('#tEarn').innerHTML = st.rate || st.jobs.some(j => +j.rate) ? `${money(tday.pay)}<small>today</small>` : '';
-    $('#sToday').textContent = fmtHM(tday.m); $('#sTodayP').textContent = money(tday.pay);
-    $('#sWeek').textContent = fmtHM(week.m); $('#sWeekP').textContent = money(week.pay);
-    $('#sOT').textContent = fmtHM(week.ot + week.dt); $('#sOTs').textContent = `${st.ot.otMult}x ${fmtHM(week.ot)} · ${st.ot.dtMult}x ${fmtHM(week.dt)}`;
-    $('#sPer').textContent = money(perR.pay); $('#sPerL').textContent = per.label;
+    S.lastRing = RC * (1 - Math.min(1, Math.max(p, 0.0001)));
+    if (force && S.fresh) requestAnimationFrame(() => requestAnimationFrame(() => { ring.style.strokeDashoffset = S.lastRing; })); else ring.style.strokeDashoffset = S.lastRing;
+    ring.setAttribute('stroke', tday.dt > 0 ? 'url(#gDT)' : tday.ot > 0 ? 'url(#gOT)' : 'url(#gRing)');
+    const earn = $('#tEarn'), hasRate = st.rate || st.jobs.some(j => +j.rate);
+    if (hasRate) { if (!earn.firstChild) earn.innerHTML = '<span></span><small>today</small>'; countTo(earn.firstChild, tday.pay, money, force ? 900 : 600); } else earn.innerHTML = '';
+    const dur = force ? 900 : 600, hm = v => fmtHM(v);
+    countTo($('#sToday'), tday.m, hm, dur); $('#sTodayP').textContent = money(tday.pay);
+    countTo($('#sWeek'), week.m, hm, dur); $('#sWeekP').textContent = money(week.pay);
+    countTo($('#sOT'), week.ot + week.dt, hm, dur); $('#sOTs').textContent = `${st.ot.otMult}x ${fmtHM(week.ot)} · ${st.ot.dtMult}x ${fmtHM(week.dt)}`;
+    countTo($('#sPer'), perR.pay, money, dur); $('#sPerL').textContent = per.label;
     // long shift banner
     const lb = $('#longBanner');
     const long = R && now - R.start > 14 * 3600e3;
@@ -391,7 +483,9 @@ function tick(force) {
       const max = Math.max((+st.dayTarget || 8) * 60, ...vals);
       $$('#bars .bar').forEach((b, i) => {
         const iEl = $('i', b); iEl.className = vals[i] ? (i === 6 ? 'today' : '') : 'zero';
-        iEl.style.height = Math.max(4, vals[i] / max * 88) + 'px';
+        const hgt = Math.max(6, vals[i] / max * 92) + 'px';
+        if (force && S.fresh) { iEl.style.height = '6px'; iEl.style.transitionDelay = (i * 45) + 'ms'; requestAnimationFrame(() => requestAnimationFrame(() => { iEl.style.height = hgt; })); }
+        else { iEl.style.transitionDelay = '0ms'; iEl.style.height = hgt; }
         $('span', b).textContent = vals[i] ? (vals[i] / 60).toFixed(1) : '';
       });
     }
@@ -512,13 +606,14 @@ function renderSheet(v) {
   flushWeek();
   v.innerHTML = `<div class="large-title"><h1>Timesheet</h1></div>
   <div class="pnav"><button class="icon-btn" id="pPrev">${I.left}</button><div class="lbl">${p.label}<small>${({ weekly: 'Weekly', biweekly: 'Every 2 weeks', semimonthly: 'Twice a month', monthly: 'Monthly' })[S.settings.period]}</small></div><button class="icon-btn" id="pNext">${I.right}</button></div>
-  <div class="sum-grid">
-    <div><b>${hrs(tot.m)}</b><span>Total Hrs</span></div>
-    <div><b>${hrs(tot.reg)}</b><span>Regular</span></div>
-    <div class="pay"><b>${money(tot.pay)}</b><span>Gross Pay</span></div>
-    <div><b style="color:var(--orange)">${hrs(tot.ot)}</b><span>OT ${o.otMult}x</span></div>
-    <div><b style="color:var(--red)">${hrs(tot.dt)}</b><span>Double ${o.dtMult}x</span></div>
-    <div><b>${list.length}</b><span>Entries</span></div>
+  <div class="sum-hero">
+    <div class="lab">Gross Pay</div><div class="big" id="tsPay">${money(tot.pay)}</div>
+    <div class="stats">
+      <div><b>${hrs(tot.m)}</b><span>Total Hrs</span></div>
+      <div><b>${hrs(tot.reg)}</b><span>Regular</span></div>
+      <div><b style="color:#FFC46B">${hrs(tot.ot)}</b><span>OT ${o.otMult}x</span></div>
+      <div><b style="color:#FF9AA5">${hrs(tot.dt)}</b><span>Double ${o.dtMult}x</span></div>
+    </div>
   </div>
   <div class="section-h">Hours</div>
   <div class="ts-wrap"><table class="ts"><thead><tr><th>Day</th><th>In</th><th>Out</th><th>Break</th><th>Reg</th><th>OT</th><th>DT</th><th>Total</th><th>Pay</th></tr></thead>
@@ -529,6 +624,7 @@ function renderSheet(v) {
   $('#pNext', v).onclick = () => { S.tsDate = periodShift(p, 1).s.getTime(); haptic(); render(); };
   const pn = $('#pNow', v); if (pn) pn.onclick = () => { S.tsDate = Date.now(); render(); };
   $$('tr.click', v).forEach(r => r.onclick = () => r.dataset.id ? entrySheet(S.entries.get(r.dataset.id)) : entrySheet(null, r.dataset.k));
+  countTo($('#tsPay', v), tot.pay, money, 800);
   $('#xPdf', v).onclick = () => printSheet(p);
   $('#xCsv', v).onclick = () => csvSheet(p);
 }
@@ -590,7 +686,7 @@ function renderSched(v) {
   v.innerHTML = `<div class="large-title"><h1>Schedule</h1></div>
   <div class="pnav"><button class="icon-btn" id="wPrev">${I.left}</button><div class="lbl">${fmtDate(ws, { month: 'short', day: 'numeric' })} – ${fmtDate(addDays(we, -1), { month: 'short', day: 'numeric' })}<small class="num">${fmtDur(total)} scheduled</small></div><button class="icon-btn" id="wNext">${I.right}</button></div>
   <div class="week-strip">${days.map(d => { const k = dayKey(d.getTime()), m = shifts.filter(s => dayKey(s.start) === k).reduce((a, s) => a + (s.end - s.start) / 6e4, 0);
-    return `<div class="ws-day ${k === today ? 'today' : ''}"><span class="n">${fmtDate(d, { weekday: 'short' })}</span><span class="d">${d.getDate()}</span><span class="h">${m ? (m / 60).toFixed(m % 60 ? 1 : 0) + 'h' : ''}</span></div>`; }).join('')}</div>
+    return `<div class="ws-day ${k === today ? 'today' : ''} ${m ? 'has' : ''}"><span class="n">${fmtDate(d, { weekday: 'short' })}</span><span class="d">${d.getDate()}</span><span class="h">${m ? (m / 60).toFixed(m % 60 ? 1 : 0) + 'h' : ''}</span></div>`; }).join('')}</div>
   ${days.map(d => { const k = dayKey(d.getTime()), ss = shifts.filter(s => dayKey(s.start) === k);
     return `<div class="day-h"><span>${k === today ? 'Today' : fmtDate(d, { weekday: 'long', month: 'short', day: 'numeric' })}</span></div><div class="group">${ss.length ? ss.map(s => { const j = jobOf(s.jobId);
       return `<button class="shift" data-id="${s.id}"><span class="bar-c" style="background:${j ? j.color : 'var(--accent)'}"></span><div style="flex:1;min-width:0"><div style="font-weight:600" class="num">${fmtTime(s.start)} – ${fmtTime(s.end)}</div>${j || s.notes ? `<div class="sub small" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${[j && esc(j.name), s.notes && esc(s.notes)].filter(Boolean).join(' · ')}</div>` : ''}</div><div class="sub num">${fmtDur((s.end - s.start) / 6e4)}</div></button>`; }).join('') : `<button class="shift off-day" data-k="${k}">Off</button>`}</div>`; }).join('')}
@@ -691,15 +787,15 @@ function renderSettings(v) {
   v.innerHTML = `<div class="large-title"><h1>Settings</h1></div>
   <div class="section-h">Profile</div>
   <div class="group">
-    <div class="row"><span class="lbl">Name</span><input id="xName" value="${esc(st.name)}" autocomplete="name"></div>
-    <div class="row"><span class="lbl">Employer</span><input id="xEmp" value="${esc(st.employer)}"></div>
+    <div class="row"><span class="ico g-blue">${I.person}</span><span class="lbl">Name</span><input id="xName" value="${esc(st.name)}" autocomplete="name"></div>
+    <div class="row"><span class="ico g-indigo">${I.building}</span><span class="lbl">Employer</span><input id="xEmp" value="${esc(st.employer)}"></div>
   </div>
   <div class="section-h">Pay</div>
   <div class="group">
-    <div class="row"><span class="lbl">Hourly Rate</span><span class="sub">$</span>${num('xRate', st.rate || '', '0.01')}</div>
-    <div class="row"><span class="lbl">Pay Period</span><select id="xPeriod">${[['weekly', 'Weekly'], ['biweekly', 'Every 2 weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']].map(([a, b]) => `<option value="${a}" ${st.period === a ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
-    ${st.period === 'biweekly' ? `<div class="row"><span class="lbl">Period Starts</span><input type="date" id="xAnchor" value="${st.anchor || dayKey(weekStartOf(new Date(), st.weekStart).getTime())}"></div>` : ''}
-    <div class="row"><span class="lbl">Week Starts</span><select id="xWS">${DOW.map((d, i) => `<option value="${i}" ${+st.weekStart === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
+    <div class="row"><span class="ico g-green">${I.cash}</span><span class="lbl">Hourly Rate</span><span class="sub">$</span>${num('xRate', st.rate || '', '0.01')}</div>
+    <div class="row"><span class="ico g-cyan">${I.cal}</span><span class="lbl">Pay Period</span><select id="xPeriod">${[['weekly', 'Weekly'], ['biweekly', 'Every 2 weeks'], ['semimonthly', 'Twice a month'], ['monthly', 'Monthly']].map(([a, b]) => `<option value="${a}" ${st.period === a ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+    ${st.period === 'biweekly' ? `<div class="row"><span class="ico g-cyan">${I.cal}</span><span class="lbl">Period Starts</span><input type="date" id="xAnchor" value="${st.anchor || dayKey(weekStartOf(new Date(), st.weekStart).getTime())}"></div>` : ''}
+    <div class="row"><span class="ico g-gray">${I.cal}</span><span class="lbl">Week Starts</span><select id="xWS">${DOW.map((d, i) => `<option value="${i}" ${+st.weekStart === i ? 'selected' : ''}>${d}</option>`).join('')}</select></div>
   </div>
   <div class="section-h">Jobs</div>
   <div class="group">
@@ -721,15 +817,15 @@ function renderSettings(v) {
   </div>
   <div class="section-h">Tracking</div>
   <div class="group">
-    <div class="row"><span class="lbl">Round Times</span><select id="xRound">${[[0, 'Off'], [1, '1 min'], [5, '5 min'], [6, '6 min'], [10, '10 min'], [15, '15 min']].map(([a, b]) => `<option value="${a}" ${+st.rounding === a ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
-    <div class="row"><span class="lbl">Daily Goal</span>${num('xGoal', st.dayTarget, '0.5', 60)}<span class="sub">hrs</span></div>
-    <div class="row"><span class="lbl">Auto Meal Break</span>${sw('mOn', st.autoMeal.on)}</div>
+    <div class="row"><span class="ico g-orange">${I.clock}</span><span class="lbl">Round Times</span><select id="xRound">${[[0, 'Off'], [1, '1 min'], [5, '5 min'], [6, '6 min'], [10, '10 min'], [15, '15 min']].map(([a, b]) => `<option value="${a}" ${+st.rounding === a ? 'selected' : ''}>${b}</option>`).join('')}</select></div>
+    <div class="row"><span class="ico g-blue">${I.target}</span><span class="lbl">Daily Goal</span>${num('xGoal', st.dayTarget, '0.5', 60)}<span class="sub">hrs</span></div>
+    <div class="row"><span class="ico g-red">${I.meal}</span><span class="lbl">Auto Meal Break</span>${sw('mOn', st.autoMeal.on)}</div>
     ${st.autoMeal.on ? `<div class="row"><span class="lbl sub">Deduct</span>${num('mMin', st.autoMeal.min, '1', 60)}<span class="sub">min</span></div><div class="row"><span class="lbl sub">Shifts Over</span>${num('mAft', st.autoMeal.after, '0.5', 60)}<span class="sub">hrs</span></div>` : ''}
   </div>
   <div class="section-h">Account</div>
   <div class="group">
-    <div class="row"><span class="lbl">Signed In</span><span class="val" style="max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.user.email)}</span></div>
-    <button class="row" id="xAll"><span class="lbl">Export All Entries</span>${I.chev}</button>
+    <div class="row"><span class="ico g-gray">${I.person}</span><span class="lbl">Signed In</span><span class="val" style="max-width:65%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${esc(S.user.email)}</span></div>
+    <button class="row" id="xAll"><span class="ico g-green">${I.grid}</span><span class="lbl">Export All Entries</span>${I.chev}</button>
     <button class="row center danger" id="xOut">Sign Out</button>
   </div>
   <p class="section-f center" style="margin-top:22px"><img src="logo.png" width="28" height="28" style="vertical-align:middle;margin-right:6px" alt="">Timely</p>`;
@@ -796,11 +892,11 @@ function mergeSettings(x = {}) {
   return { ...structuredClone(DEFAULTS), ...x, ot: { ...DEFAULTS.ot, ...(x.ot || {}) }, autoMeal: { ...DEFAULTS.autoMeal, ...(x.autoMeal || {}) }, jobs: x.jobs || [] };
 }
 let rTimer;
-const rerender = () => { dataVer++; clearTimeout(rTimer); rTimer = setTimeout(() => { S.calc = compute(allEntries()); render(); syncUI(); }, 40); };
+const rerender = () => { dataVer++; clearTimeout(rTimer); rTimer = setTimeout(() => { S.calc = compute(allEntries()); S.fresh = performance.now() - (S.loginAt || 0) < 1500; render(); S.fresh = false; syncUI(); }, 40); };
 
 onAuthStateChanged(auth, user => {
   unsubs.forEach(u => u()); unsubs = [];
-  S.user = user; S.loaded = false; S.uLast = '';
+  S.user = user; S.loaded = false; S.uLast = ''; S.loginAt = performance.now();
   $('#auth').hidden = !!user; $('#app').hidden = !user;
   if (!user) { S.entries.clear(); S.shifts.clear(); return; }
   const base = ['users', user.uid];
@@ -831,7 +927,7 @@ onAuthStateChanged(auth, user => {
     S.shifts = new Map(snap.docs.map(d => [d.id, { id: d.id, ...d.data() }]));
     rerender();
   }, err => console.error(err)));
-  render(); syncUI();
+  S.fresh = true; render(); S.fresh = false; moveInd(true); stagger($('#v-' + S.tab)); syncUI();
   setTimeout(() => { S.loaded = true; }, 0);
 });
 

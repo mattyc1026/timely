@@ -1,5 +1,5 @@
-const V = 'timely-v2';
-const SHELL = ['./', 'index.html', 'style.css?v=2', 'app.js?v=2', 'logo.png', 'favicon.png', 'apple-touch-icon.png', 'manifest.webmanifest'];
+const V = 'timely-v3';
+const SHELL = ['./', 'index.html', 'style.css?v=3', 'app.js?v=3', 'logo.png', 'favicon.png', 'apple-touch-icon.png', 'manifest.webmanifest'];
 const FB = ['firebase-app.js', 'firebase-auth.js', 'firebase-firestore.js'].map(f => 'https://www.gstatic.com/firebasejs/10.12.2/' + f);
 self.addEventListener('install', e => {
   e.waitUntil(caches.open(V).then(c => Promise.all([
