@@ -242,7 +242,7 @@ table.ts{border-collapse:collapse;width:100%;min-width:640px;font-size:14px;font
 /* Print */
 #printArea{display:none}
 @media print{
-  body{background:#fff;color:#000}
+  html,body{background:#fff!important;color:#000}
   #app,#auth,.tabbar,.navbar,.toast,.backdrop,.sheet{display:none!important}
   #printArea{display:block;font:11pt -apple-system,Helvetica,Arial,sans-serif;color:#000}
   #printArea h1{font-size:20pt;margin:0 0 4pt}
